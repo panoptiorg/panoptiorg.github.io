@@ -4,9 +4,9 @@
 title: panopti
 tagline: cross-repository taint analysis
 description: >-
-  panopticode follows untrusted data across repositories and services: it joins every
-  repository's code graph, matches gRPC and GraphQL calls to their handlers, and reports each
-  taint flow with its full route.
+  panopticode follows data through code, across functions, repositories and services. It matches
+  gRPC, GraphQL, HTTP and Kafka calls to their handlers in Go and TypeScript, scans Go services in
+  depth, and reports each flow with its full route.
 url: https://panopti.org
 baseurl: ""
 lang: en

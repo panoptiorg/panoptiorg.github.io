@@ -7,12 +7,12 @@
   cgfdump lists the [Account] edge twice, from two vertices). Colours as in step 02. The iid is
   panoptife-go's IID(repo, package, fn, signature); tools/how.test.mjs recomputes it.
   Counts from `panopticode graph-dump` on testdata/cgf/{webapp,federation,backend}: 11 files,
-  56 functions, 7 contracts; 75 call sites, 15 of them remote.
+  58 functions, 7 contracts (4 gRPC methods and 3 GraphQL fields) and 1 HTTP route; 84 call sites.
 {%- endcomment -%}
 <section class="step" id="facts" aria-labelledby="facts-h">
   <p class="kicker">05 · frontends</p>
   <h2 class="h2" id="facts-h">Write it all down as facts</h2>
-  <p class="lead">Everything a frontend learned goes to disk as <b>CGF</b>, code graph facts: protobuf files, one per Go package or TypeScript directory. From here on nothing reads source code again. That is why the engine needs no change for a new language: a new frontend that writes the same facts is enough. Here is all the engine will ever know about <code>SearchByToken</code>:</p>
+  <p class="lead">Everything a frontend learned goes to disk as <b>CGF</b>, code graph facts: protobuf files, one per Go package or TypeScript directory. From here on nothing reads source code again. So <code>taint</code> can take a new language without a new engine: a frontend that writes the same facts is enough. Here is all that <code>taint</code> knows about <code>SearchByToken</code>:</p>
 
   <div class="duo2 duo2--facts">
     <figure class="fig" aria-label="The facts of SearchByToken">
@@ -35,9 +35,9 @@
     <figure class="fig" aria-label="The example system's facts">
 <pre class="code facts"><code><b>cgf/</b>
 ├ <b>webapp/</b>      <span class="fe-dot fe-dot--ts" aria-hidden="true"></span>3 files ·  9 functions
-├ <b>federation/</b>  <span class="fe-dot fe-dot--go" aria-hidden="true"></span>5 files · 24 functions
+├ <b>federation/</b>  <span class="fe-dot fe-dot--go" aria-hidden="true"></span>5 files · 26 functions
 └ <b>backend/</b>     <span class="fe-dot fe-dot--go" aria-hidden="true"></span>3 files · 23 functions</code></pre>
-      <figcaption class="cap">The whole example: 11 files, 56 functions, 49 KB.</figcaption>
+      <figcaption class="cap">The whole example: 11 files, 58 functions, 46 KB.</figcaption>
     </figure>
   </div>
 </section>
