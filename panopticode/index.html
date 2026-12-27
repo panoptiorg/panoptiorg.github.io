@@ -18,7 +18,7 @@ scripts:
 <section class="wrap hh">
   <h1 class="display page-title">How panopticode works</h1>
   <p class="lead">Two kinds of programs. A <b>frontend</b> knows one language and its libraries: it reads one repository and writes down facts about its code. The <b>engine</b> reads the facts of all your repositories at once and finds the routes untrusted data can take to a dangerous call.</p>
-  <p class="more">These eleven steps describe <code>panopticode taint</code>, the analysis that joins Go, TypeScript, Svelte and React. Go services have a second, more exact analysis: <a href="{{ '/panopticode/go/' | relative_url }}">scan Go services</a>.</p>
+  <p class="more">These eleven steps describe <code>panopticode taint</code>, the first analysis. It stays for users of version 0.5.0, and for React or Svelte pages and Go services in one picture. For a new start, use <a href="{{ '/panopticode/go/' | relative_url }}"><code>panopticode scan</code></a>: it is more exact, and it reads Go, TypeScript and JavaScript, with Svelte and JSX.</p>
 
   <figure class="pl" aria-label="The pipeline: repositories, frontends, facts, engine, findings">
     <ol class="pl__row">

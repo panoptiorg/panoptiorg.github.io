@@ -76,9 +76,9 @@ scripts:
       <p class="kicker">Solution</p>
       <h2 class="h2" id="solution">Analyse all the repositories as one program.</h2>
       <p class="lead">A frontend reads each repository and writes its code graph (CGF). The engine loads any number of them, matches the network calls it knows to their handlers in the other repositories, and runs taint analysis across the joined program: gRPC, GraphQL, HTTP routes and Kafka topics. A network call becomes an ordinary function call.</p>
-      <p class="lead">There are two analyses. <b><code>taint</code></b>, in the picture, joins languages: Go, TypeScript, Svelte and React today. It reads only CGF, so a new language needs a new frontend and no new engine.</p>
-      <p class="lead"><b><code>scan</code></b> is for Go services. It reads more exact facts than CGF has: fields, objects, the order of the steps, and checks. It joins services at their gRPC calls.</p>
-      <a class="btn btn--primary" href="{{ '/panopticode/go/' | relative_url }}">&gt; scan Go services</a>
+      <p class="lead">There are two analyses. Start with <b><code>scan</code></b>. It reads Go, TypeScript and JavaScript, with Svelte and JSX. It is the more exact one: it knows fields, objects, the order of the steps, and checks. It joins services at gRPC, HTTP, GraphQL and Kafka calls.</p>
+      <p class="lead"><b><code>taint</code></b>, in the picture, is the first analysis. It stays for users of version 0.5.0, and for React or Svelte pages and Go services in one picture. It reads CGF and a catalog of your own.</p>
+      <a class="btn btn--primary" href="{{ '/panopticode/go/' | relative_url }}">&gt; scan your services</a>
       <a class="btn btn--line" href="{{ '/panopticode/' | relative_url }}">how taint works →</a>
     </div>
 
@@ -117,7 +117,7 @@ scripts:
       <h2 class="h2" id="single">Yes, it works there too.</h2>
       <p class="lead">Flows across repositories are what panopticode adds. Both analyses also run on a single repository, and a single repository is the simplest case.</p>
     </header>
-    {%- comment -%} real output on examples/shop/orders of the engine repository, scanned alone; … is a cut {%- endcomment %}
+    {%- comment -%} real output on examples/shop/orders and examples/notes of the engine repository, each scanned alone; … is a cut {%- endcomment %}
     <div class="duo">
       <div class="box">
         <span class="label">A Go service · scan</span>
@@ -131,11 +131,14 @@ gRPC orders.Server.ListOrders  (server.go:128)
         <span class="box__text">A field of a request goes into the text of an SQL statement. <a href="{{ '/panopticode/go/' | relative_url }}">Read how the scan works</a>.</span>
       </div>
       <div class="box">
-        <span class="label">A TypeScript app · taint</span>
-        <span class="box__text">Extract the repository and run the engine on that one CGF directory. In the example app, the <code>xss</code> and <code>open_redirect</code> findings never leave the web app.</span>
-        <pre class="box__code">pc-fe-ts build . --out cgf/app
-panopticode taint --catalog catalog.example.toml \
-    --cgf cgf/app &gt; chains.json</pre>
+        <span class="label">A TypeScript server · scan</span>
+        <span class="box__text">The same command. Install the packages of the project first, because the scan needs their types.</span>
+        <pre class="box__code">$ panopticode scan
+…
+HTTP handler notes.ts:NotesController.list of GET /notes  (src/notes.ts:8)
+  <span class="taint">sql    src/store.ts:7  &lt;- query.sort</span>
+…</pre>
+        <span class="box__text">The query parameter <code>sort</code> goes into the text of an SQL statement. <a href="{{ '/panopticode/go/' | relative_url }}#typescript">See the code</a>.</span>
       </div>
     </div>
   </div>
