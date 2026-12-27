@@ -1,0 +1,419 @@
+---
+title: Scan your services
+description: panopticode scan shows where data from outside goes in your services in Go, TypeScript and JavaScript, across functions and across services. One example with four Go services, one in TypeScript, how a route is found, how sure it is, and what it does not do.
+permalink: /panopticode/go/
+nav: go
+styles:
+  - /assets/css/how.css
+scripts:
+  - /assets/js/how.js
+---
+{%- comment -%}
+  Scan Go services: panopticode scan, on the example system examples/shop of the engine
+  repository, and on examples/notes for TypeScript. Every output, name and line number here is real. It was made on a copy of
+  examples/shop with panopticode 1.0.0 and pc-fe 1.0.0:
+
+    git init -b main && git add . && git commit -m "the shop"
+    panopticode scan gateway orders billing mailer
+    panopticode ask into billing server.go:49
+    panopticode ask why orders ListOrders store.go:49
+    panopticode ask path gateway listOrders orders store.go:49
+    panopticode scan orders --guesses
+    git apply change.patch && panopticode diff orders main
+
+  and in examples/notes, with pc-fe-ts:
+
+    npm ci --ignore-scripts && panopticode scan
+
+  A line with only … stands for lines that are left out; nothing else is changed. The code is the
+  code of the example with its real line numbers. When the example or the output changes, run the
+  commands again and change this page. The page uses the parts of /panopticode/ (src/css/how.css);
+  src/js/how.js adds the code tabs and the rail.
+{%- endcomment -%}
+
+<section class="wrap hh">
+  <h1 class="display page-title">Scan your services</h1>
+  <p class="lead">Give <code>panopticode scan</code> the folder of a service in Go, TypeScript or JavaScript. It shows where data from outside goes: into an SQL statement, a log line, a queue, or a request to the next service. Each result is a <b>route</b> with a file and a line for every step, so you can check it. Your code does not run, and there is no language model in the analysis.</p>
+
+  <figure class="pl" aria-label="The pipeline: Go services, the frontend pc-fe, facts, the engine with its rules, routes">
+    <ol class="pl__row">
+      <li class="pl__st">
+        <p class="label">your services</p>
+        <p class="pl__repo"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>gateway</p>
+        <p class="pl__repo"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>orders</p>
+        <p class="pl__repo"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>billing</p>
+        <p class="pl__repo"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>mailer</p>
+      </li>
+      <li class="pl__st pl__st--box">
+        <p class="label">frontend</p>
+        <p class="pl__t">pc-fe</p>
+        <p class="pl__d">reads the code. The service must build</p>
+      </li>
+      <li class="pl__st">
+        <p class="label">facts</p>
+        <p class="pl__t">Flow IR</p>
+        <p class="pl__d">what each function does, step by step</p>
+      </li>
+      <li class="pl__st pl__st--box pl__st--eng">
+        <p class="label">engine</p>
+        <p class="pl__t">panopticode</p>
+        <p class="pl__d">+ the rules: where data comes in, where it is a risk, what libraries do</p>
+      </li>
+      <li class="pl__st pl__st--out">
+        <p class="label">result</p>
+        <p class="pl__t">routes</p>
+        <p class="pl__d"><span class="taint">Page.SortBy</span> → … → <span class="taint">SQL</span>, line by line</p>
+      </li>
+    </ol>
+  </figure>
+  <p class="more">The scan also reads <a href="#typescript">TypeScript and JavaScript</a>, with Svelte and JSX. It is the analysis to start with. The first analysis, <code>taint</code>, is less exact. It stays for users of version 0.5.0, and for React or Svelte pages and Go services in one picture: <a href="{{ '/panopticode/' | relative_url }}">how taint works</a>.</p>
+</section>
+
+<section class="wrap ex" id="example" aria-labelledby="ex-h">
+  <p class="kicker">The example</p>
+  <h2 class="h2" id="ex-h">Four services in, routes out.</h2>
+  <p class="lead"><a href="https://github.com/panoptiorg/panopticode/tree/main/examples/shop">examples/shop</a> is a small shop: <code>gateway</code> has the HTTP API, <code>orders</code> and <code>billing</code> have gRPC APIs, and <code>mailer</code> reads a queue. One command scans them and joins them at their gRPC calls and at the queue, which is a Kafka topic.</p>
+
+  <figure class="fig term" aria-label="The scan of the four services">
+<pre class="code"><code><span class="muted">$</span> panopticode scan gateway orders billing mailer
+…
+orders: 18 routes, 17 strong, 3 API methods
+
+gRPC orders.Server.ListOrders  (server.go:128)
+  <span class="taint">sql    store.go:49  &lt;- Page.SortBy</span>
+  log    server.go:136  &lt;- Status  [checked]
+…
+billing: 2 routes, 2 strong, 2 API methods
+
+gRPC billing.Server.Charge  (server.go:30)
+  log    server.go:49  &lt;- Comment, CustomerEmail, OrderId, AmountCents
+…</code></pre>
+    <figcaption class="cap">Read it from right to left: the field <code>Page.SortBy</code> of a request arrives in the text of an SQL statement at <code>store.go:49</code>. That is an SQL injection, and it starts in another service:</figcaption>
+  </figure>
+
+  <figure class="fig arch" aria-labelledby="arch-cap">
+    <ol class="sp">
+      <li class="sp__lane sp__lane--user">
+        <p class="sp__who"><b>client</b><span>calls the HTTP API</span></p>
+        <div class="sp__route"><span class="sn sn--src"><span class="sn__n"><span class="an__s" aria-hidden="true">●</span><code>GET /orders?sort=</code></span></span></div>
+      </li>
+      <li class="sp__hop">{% include arrow.svg %}<span class="sk sk--http"><code>HTTP</code></span><span class="sp__via">the request comes in from outside</span></li>
+      <li class="sp__lane">
+        <p class="sp__who"><span class="fe-dot fe-dot--go" aria-hidden="true"></span><b>gateway</b><span>the HTTP API</span></p>
+        <div class="sp__route">
+          <a class="sn" href="#ex-gateway" data-tab="gateway"><code>listOrders</code><span class="sn__v">sort → Page.SortBy</span></a>
+        </div>
+      </li>
+      <li class="sp__hop">{% include arrow.svg %}<span class="sk">◆ <code>OrdersService/ListOrders</code></span><span class="sp__via">gRPC: a call into another service</span></li>
+      <li class="sp__lane">
+        <p class="sp__who"><span class="fe-dot fe-dot--go" aria-hidden="true"></span><b>orders</b><span>a gRPC API with a database</span></p>
+        <div class="sp__route">
+          <a class="sn" href="#ex-server" data-tab="server"><code>ListOrders</code><span class="sn__v">page.GetSortBy()</span></a>
+          {% include how/wire.html cls="lit" %}
+          <a class="sn" href="#ex-store" data-tab="store"><code>List</code><span class="sn__v">query = … + sortBy + …</span></a>
+          {% include how/wire.html cls="lit" %}
+          <a class="sn sn--snk" href="#ex-store" data-tab="store"><span class="sn__n"><span class="an__k" aria-hidden="true">■</span><code>QueryContext</code></span><span class="sn__v">runs the SQL</span></a>
+        </div>
+      </li>
+    </ol>
+    <figcaption class="arch__key" id="arch-cap"><span><span class="an__s" aria-hidden="true">●</span> start: data comes in</span><span>◆ a border between two services</span><span><span class="an__k" aria-hidden="true">■</span> end: a risk</span><span class="taint">red: the value we follow</span><span class="muted">Select a box to see its code.</span></figcaption>
+  </figure>
+
+  <div class="exc" data-tabs>
+    <div class="exc__tabs" role="tablist" aria-label="Files on the route" hidden>
+      <button type="button" role="tab" id="tab-gateway" aria-controls="ex-gateway" aria-selected="true"><span class="fe-dot fe-dot--go" aria-hidden="true"></span><span class="exc__repo">gateway</span>handler.go</button>
+      <button type="button" role="tab" id="tab-server" aria-controls="ex-server" aria-selected="false"><span class="fe-dot fe-dot--go" aria-hidden="true"></span><span class="exc__repo">orders</span>server.go</button>
+      <button type="button" role="tab" id="tab-store" aria-controls="ex-store" aria-selected="false"><span class="fe-dot fe-dot--go" aria-hidden="true"></span><span class="exc__repo">orders</span>store.go</button>
+    </div>
+    <section class="exc__file" id="ex-gateway" role="tabpanel" aria-labelledby="tab-gateway">
+      <p class="exc__h"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>gateway · handler.go · lines 98-107<a href="https://github.com/panoptiorg/panopticode/blob/main/examples/shop/gateway/handler.go">source ↗</a></p>
+<pre class="code exc__code"><code><span class="ln"><i>98</i>func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {</span><span class="ln ln--src"><i>99</i>	query := r.URL.Query()<em>the HTTP request comes in</em></span><span class="ln"><i>100</i>	number, err := strconv.ParseInt(query.Get(&quot;page&quot;), 10, 32)</span><span class="ln"><i>101</i>	if err != nil {</span><span class="ln"><i>102</i>		number = 1</span><span class="ln"><i>103</i>	}</span><span class="ln ln--route"><i>104</i>	response, err := h.orders.ListOrders(r.Context(), &amp;ordersv1.ListOrdersRequest{<em>sent to orders</em></span><span class="ln"><i>105</i>		Status: query.Get(&quot;status&quot;),</span><span class="ln ln--route"><i>106</i>		Page:   &amp;ordersv1.Page{Number: int32(number), SortBy: query.Get(&quot;sort&quot;)},<em>sort → Page.SortBy</em></span><span class="ln"><i>107</i>	})</span></code></pre>
+    </section>
+    <section class="exc__file" id="ex-server" role="tabpanel" aria-labelledby="tab-server">
+      <p class="exc__h"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>orders · server.go · lines 138-144<a href="https://github.com/panoptiorg/panopticode/blob/main/examples/shop/orders/server.go">source ↗</a></p>
+<pre class="code exc__code"><code><span class="ln ln--route"><i>138</i>	page := req.GetPage()<em>the page, with SortBy in it</em></span><span class="ln"><i>139</i>	size := page.GetSize()</span><span class="ln"><i>140</i>	if size &lt;= 0 || size &gt; maxPageSize {</span><span class="ln"><i>141</i>		size = defaultPageSize</span><span class="ln"><i>142</i>	}</span><span class="ln"><i>143</i>	offset := max(page.GetNumber()-1, 0) * size</span><span class="ln ln--route"><i>144</i>	orders, err := s.store.List(ctx, filter, page.GetSortBy(), size, offset)<em>Page.SortBy → List</em></span></code></pre>
+    </section>
+    <section class="exc__file" id="ex-store" role="tabpanel" aria-labelledby="tab-store">
+      <p class="exc__h"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>orders · store.go · lines 43-49<a href="https://github.com/panoptiorg/panopticode/blob/main/examples/shop/orders/store.go">source ↗</a></p>
+<pre class="code exc__code"><code><span class="ln ln--route"><i>43</i>func (s *Store) List(ctx context.Context, status, sortBy string, limit, offset int32) ([]*ordersv1.Order, error) {<em>sortBy arrives</em></span><span class="ln"><i>44</i>	if sortBy == &quot;&quot; {</span><span class="ln"><i>45</i>		sortBy = &quot;id&quot;</span><span class="ln"><i>46</i>	}</span><span class="ln"><i>47</i>	// A column name cannot be a placeholder.</span><span class="ln ln--route"><i>48</i>	query := &quot;SELECT id, status, total_cents FROM orders WHERE status = $1 ORDER BY &quot; + sortBy + &quot; LIMIT $2 OFFSET $3&quot;<em>sortBy becomes a part of the SQL text</em></span><span class="ln ln--snk"><i>49</i>	rows, err := s.db.QueryContext(ctx, query, status, limit, offset)<em>the statement runs</em></span></code></pre>
+    </section>
+  </div>
+</section>
+
+<div class="wrap how">
+  <nav class="rail" data-rail aria-label="Sections">
+    <ol>
+      <li><a href="#starts" data-n="01">01 starts</a></li>
+      <li><a href="#objects" data-n="02">02 objects</a></li>
+      <li><a href="#functions" data-n="03">03 functions</a></li>
+      <li><a href="#guesses" data-n="04">04 guesses</a></li>
+      <li><a href="#checks" data-n="05">05 checks</a></li>
+      <li class="rail__s--bnd"><a href="#border" data-n="06">06 border</a></li>
+      <li><a href="#typescript" data-n="07">07 typescript</a></li>
+      <li><a href="#ask" data-n="08">08 ask</a></li>
+      <li><a href="#diff" data-n="09">09 diff</a></li>
+      <li><a href="#limits" data-n="10">10 limits</a></li>
+      <li class="rail__s--snk"><a href="#install" data-n="11">11 install</a></li>
+    </ol>
+  </nav>
+
+  <div class="how__main">
+    <header class="part" id="part1" aria-labelledby="part1-h">
+      <p class="kicker">Part 1 · the scan</p>
+      <h2 class="h2" id="part1-h">How a route is found.</h2>
+      <p class="lead">Six steps, each with a piece of the shop. Then the same scan on a TypeScript server.</p>
+    </header>
+
+    <section class="step" id="starts" aria-labelledby="starts-h">
+      <p class="kicker">01 · scan</p>
+      <h2 class="h2" id="starts-h">Find where data comes in</h2>
+      <p class="lead">A <b>start</b> is data from outside. In a gRPC method, each field of the request is a start of its own. In a Go HTTP handler, the starts are the parts of the request: the body, the query, the path and the headers. A message from a queue is a start too.</p>
+      <figure class="fig" aria-labelledby="starts-cap">
+        <div class="lf">
+          <div class="lf__h label"><span>request of ListOrders</span><span>where it arrives</span></div>
+          <div class="lf__r v3"><span class="port"><b>Page.SortBy</b></span>{% include how/wire.html %}<span class="port"><b>SQL text</b><span>store.go:49</span></span></div>
+          <div class="lf__r v4"><span class="port"><b>Status</b></span>{% include how/wire.html %}<span class="port"><b>log line</b><span>server.go:136</span></span></div>
+          <div class="lf__r muted"><span class="port"><b>Page.Number</b></span><span></span><span class="port"><b>no route</b><span>a placeholder of the SQL</span></span></div>
+        </div>
+        <figcaption class="cap" id="starts-cap">Three fields of one request, three answers. The rules for the Go standard library and popular open-source libraries are built in. Your own libraries need <a href="https://github.com/panoptiorg/panopticode/blob/main/docs/rules.md">a few lines</a>.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="objects" aria-labelledby="objects-h">
+      <p class="kicker">02 · scan</p>
+      <h2 class="h2" id="objects-h">Follow fields, objects and their order</h2>
+      <p class="lead">The engine knows which field of which object holds the data. It also knows the order of the steps: a value that is overwritten is gone.</p>
+      <figure class="fig" aria-labelledby="objects-cap">
+<pre class="code exc__code"><code><span class="ln"><i>73</i>func (s *Server) recordReceived(ctx context.Context, order *Order) {</span><span class="ln ln--route"><i>74</i>	summary := orderSummary{City: order.ShipTo.City, Contact: order.Email}<em>two fields, both with data</em></span><span class="ln"><i>75</i>	// The log must show that there is a contact, not who it is.</span><span class="ln"><i>76</i>	summary.Contact = &quot;(hidden)&quot;<em class="muted">Contact is overwritten</em></span><span class="ln"><i>77</i>	s.logSummary(ctx, summary)</span><span class="ln"><i>78</i>}</span><span class="ln"><i>79</i></span><span class="ln"><i>80</i>func (s *Server) logSummary(ctx context.Context, summary orderSummary) {</span><span class="ln ln--snk"><i>81</i>	s.logger.InfoContext(ctx, &quot;order received&quot;, &quot;city&quot;, summary.City, &quot;contact&quot;, summary.Contact)</span><span class="ln"><i>82</i>}</span></code></pre>
+        <div class="lf">
+          <div class="lf__h label"><span>field of summary</span><span>in the log line</span></div>
+          <div class="lf__r v3"><span class="port"><b>City</b></span>{% include how/wire.html %}<span class="port"><b>Address.City</b><span>server.go:81</span></span></div>
+          <div class="lf__r muted"><span class="port"><b>Contact</b></span><span></span><span class="port"><b>no route</b><span>"(hidden)"</span></span></div>
+        </div>
+        <figcaption class="cap" id="objects-cap">orders · server.go. The scan reports <code>server.go:81 &lt;- Address.City</code>, and no route for the email.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="functions" aria-labelledby="functions-h">
+      <p class="kicker">03 · scan</p>
+      <h2 class="h2" id="functions-h">Put the functions together</h2>
+      <p class="lead">The engine solves each function by itself and writes a <b>summary</b>: what goes where. A caller uses the summary at its call. So callees come first, and a function is not solved again for each caller.</p>
+      <figure class="fig" aria-labelledby="functions-cap">
+        <ol class="sums">
+          <li class="sum">
+            <span class="sum__h"><span class="sum__n">1</span><code>Store.List</code></span>
+            <span class="sum__s taint">sortBy → SQL</span>
+            <p class="sum__w"><code>store.go:48</code> joins the texts, <code>store.go:49</code> runs the result.</p>
+          </li>
+          <li class="sum">
+            <span class="sum__h"><span class="sum__n">2</span><code>Server.ListOrders</code></span>
+            <span class="sum__s taint">Page.SortBy → SQL</span>
+            <p class="sum__w"><code>server.go:144</code> gives <code>Page.SortBy</code> to <code>List</code>. The summary of <code>List</code> says the rest.</p>
+          </li>
+        </ol>
+        <figcaption class="cap" id="functions-cap">The two functions of the SQL injection, in the order in which the engine solves them. Closures, function values, channels and interface calls work the same way.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="guesses" aria-labelledby="guesses-h">
+      <p class="kicker">04 · scan</p>
+      <h2 class="h2" id="guesses-h">Say where it guesses</h2>
+      <p class="lead">Some steps cannot be proved. Then the engine goes on, and the route names the <b>guess</b>. You see only routes without a guess, the <b>strong</b> ones, until you add <code>--guesses</code>.</p>
+      <figure class="fig term" aria-labelledby="guesses-cap">
+<pre class="code"><code><span class="muted">$</span> panopticode scan orders --guesses
+…
+  log    server.go:47  &lt;- Address  [guess]  guess: assumed: (reflect.Value).String argument 0 reaches result 0
+…</code></pre>
+        <figcaption class="cap" id="guesses-cap">Here the code reads a field by its name, with <code>reflect</code>. The engine does not know which field, so it names the whole address.</figcaption>
+      </figure>
+      <figure class="fig" aria-label="The four levels of a route">
+        <p class="label">The level of a route</p>
+        <ul class="sums">
+          <li class="sum"><span class="sum__h"><code>sure</code></span><span class="sum__s ok">strong</span><p class="sum__w">Each step is proved.</p></li>
+          <li class="sum"><span class="sum__h"><code>likely</code></span><span class="sum__s ok">strong</span><p class="sum__w">No guess, but a check marks the value, or its exact place or type is not certain.</p></li>
+          <li class="sum"><span class="sum__h"><code>guess</code></span><span class="sum__s muted">--guesses</span><p class="sum__w">One kind of guess.</p></li>
+          <li class="sum"><span class="sum__h"><code>weak</code></span><span class="sum__s muted">--guesses</span><p class="sum__w">Two kinds of guesses.</p></li>
+        </ul>
+      </figure>
+    </section>
+
+    <section class="step" id="checks" aria-labelledby="checks-h">
+      <p class="kicker">05 · scan</p>
+      <h2 class="h2" id="checks-h">Mark a check, never hide the route</h2>
+      <p class="lead">After some tests a value cannot be free text: it is a UUID, a number, or one of a fixed set. The route stays and gets the mark <code>[checked]</code>. You decide if the check is enough.</p>
+      <figure class="fig" aria-labelledby="checks-cap">
+<pre class="code exc__code"><code><span class="ln"><i>129</i>	var filter string</span><span class="ln"><i>130</i>	switch req.GetStatus() {</span><span class="ln"><i>131</i>	case &quot;new&quot;, &quot;paid&quot;, &quot;shipped&quot;:<em class="muted">only three values pass</em></span><span class="ln"><i>132</i>		filter = req.GetStatus()</span><span class="ln"><i>133</i>	default:</span><span class="ln"><i>134</i>		return nil, status.Error(codes.InvalidArgument, &quot;unknown status&quot;)</span><span class="ln"><i>135</i>	}</span><span class="ln ln--route"><i>136</i>	s.logger.InfoContext(ctx, &quot;list orders&quot;, &quot;status&quot;, filter)<em>a route, with a mark</em></span></code></pre>
+        <div class="lf">
+          <div class="lf__h label"><span>field</span><span>in the log line</span></div>
+          <div class="lf__r v4"><span class="port"><b>Status</b></span>{% include how/wire.html %}<span class="port"><b>[checked]</b><span>server.go:136</span></span></div>
+        </div>
+        <figcaption class="cap" id="checks-cap">orders · server.go. The scan also sees a check in a function of yours, for example one that calls <code>uuid.Parse</code>.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="border" aria-labelledby="border-h">
+      <p class="kicker">06 · scan</p>
+      <h2 class="h2" id="border-h">Cross the border between two services</h2>
+      <p class="lead">Two services share no memory. All data between them is in the request or in the answer. So the scan joins them there, field by field, in both directions. This picture shows a gRPC call. HTTP, GraphQL and Kafka calls are borders too.</p>
+      <figure class="fig" aria-labelledby="border-cap">
+        <div class="kn__pair" data-match="yes">
+          <div class="kn__side">
+            <p class="label"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>orders · the caller</p>
+<pre class="code code--wrap"><code>response, err := s.billing.Charge(ctx, &amp;billingv1.ChargeRequest{
+	OrderId:       order.ID,
+	AmountCents:   order.TotalCents,
+	CustomerEmail: order.Email,
+	Comment:       order.Note,
+})</code></pre>
+            <p class="kn__why"><code>server.go:89</code> puts the note of the order into the field <code>Comment</code>.</p>
+          </div>
+          <div class="kn__mid"><span class="kn__d" aria-hidden="true">◆</span><span class="kn__yes">same gRPC method: joined</span></div>
+          <div class="kn__side">
+            <p class="label"><span class="fe-dot fe-dot--go" aria-hidden="true"></span>billing · the server</p>
+<pre class="code code--wrap"><code>return &amp;billingv1.ChargeResponse{
+	ChargeId: s.ledger.Add(p),
+	Message:  fmt.Sprintf(&quot;charged %d cents, note: %s&quot;, p.Cents, p.Comment),
+}, nil</code></pre>
+            <p class="kn__why"><code>server.go:44</code> puts the same text into the answer. <code>orders</code> writes the answer to its log at <code>server.go:94</code>.</p>
+          </div>
+        </div>
+        <figcaption class="cap" id="border-cap">In the first round, the scan looks at each service by itself: <code>orders</code> has 9 routes. Then it reads what the others do with the data, and scans <code>orders</code> again: 18 routes. Six of the new ones go on, to <code>billing</code> or through the queue to <code>mailer</code>. The other three come back from <code>billing</code> and end in the log of <code>orders</code>. This goes on until nothing changes, at most four rounds.</figcaption>
+      </figure>
+    </section>
+
+    <section class="step" id="typescript" aria-labelledby="typescript-h">
+      <p class="kicker">07 · scan</p>
+      <h2 class="h2" id="typescript-h">TypeScript</h2>
+      <p class="lead">The same command reads TypeScript and JavaScript, with Svelte and JSX. The frontend is <code>pc-fe-ts</code>. <a href="https://github.com/panoptiorg/panopticode/tree/main/examples/notes">examples/notes</a> is a small server with Express and PostgreSQL.</p>
+      <figure class="fig" aria-labelledby="typescript-cap">
+        <p class="label"><span class="fe-dot fe-dot--ts" aria-hidden="true"></span>notes · src/notes.ts</p>
+<pre class="code exc__code"><code><span class="ln"><i>8</i>  list = async (req: Request, res: Response) =&gt; {</span><span class="ln ln--src"><i>9</i>    res.json(await this.store.list(String(req.query.sort)));<em>the query parameter sort comes in</em></span><span class="ln"><i>10</i>  };</span></code></pre>
+        <p class="label"><span class="fe-dot fe-dot--ts" aria-hidden="true"></span>notes · src/store.ts</p>
+<pre class="code exc__code"><code><span class="ln ln--route"><i>6</i>  async list(sort: string) {<em>sort arrives</em></span><span class="ln ln--snk"><i>7</i>    const { rows } = await pool.query(`SELECT id, text FROM notes ORDER BY ${sort}`);<em>the statement runs</em></span></code></pre>
+        <figcaption class="cap" id="typescript-cap">The address <code>GET /notes</code> calls the function <code>list</code> of the first file.</figcaption>
+      </figure>
+      <figure class="fig term" aria-label="The scan of the TypeScript server">
+<pre class="code"><code><span class="muted">$</span> npm ci --ignore-scripts
+<span class="muted">$</span> panopticode scan
+…
+notes: 4 routes, 4 strong
+
+HTTP handler notes.ts:NotesController.list of GET /notes  (src/notes.ts:8)
+  <span class="taint">sql    src/store.ts:7  &lt;- query.sort</span>
+
+HTTP handler notes.ts:NotesController.show of GET /notes/{}  (src/notes.ts:12)
+  sql    src/store.ts:12  &lt;- path.id  [checked]
+  log    src/notes.ts:16  &lt;- path.id
+…</code></pre>
+        <figcaption class="cap">The first route is an SQL injection. In the second handler, <code>Number(…)</code> makes a number of the value, so the statement has the mark <code>[checked]</code>.</figcaption>
+      </figure>
+    </section>
+
+    <header class="part" id="part2" aria-labelledby="part2-h">
+      <p class="kicker">Part 2 · the results</p>
+      <h2 class="h2" id="part2-h">Ask, and check a change.</h2>
+      <p class="lead">The results stay in a folder. You can ask them questions, and a coding agent can ask too.</p>
+    </header>
+
+    <section class="step" id="ask" aria-labelledby="ask-h">
+      <p class="kicker">08 · ask</p>
+      <h2 class="h2" id="ask-h">Ask a question</h2>
+      <p class="lead"><b>Which API methods bring data to this log line of <code>billing</code>?</b> The answer has methods of other services too, field by field.</p>
+      <figure class="fig term" aria-label="Which API methods bring data to a line">
+<pre class="code code--wrap"><code><span class="muted">$</span> panopticode ask into billing server.go:49
+**billing server.go:49: 3 API methods bring data here.**
+
+1. sure: `AmountCents, Comment, CustomerEmail, OrderId` of `billing.Charge`
+2. sure: `CustomerEmail, Note` of `orders.CreateOrder` → field Comment of `billing.Charge`
+3. sure: `body` of `gateway.createOrder` → field Note of `orders.CreateOrder` → field Comment of `billing.Charge`
+…</code></pre>
+      </figure>
+      <p class="lead"><b>Why is this a route?</b> Each step has a file and a line.</p>
+      <figure class="fig term" aria-label="Each step of one route">
+<pre class="code code--wrap"><code><span class="muted">$</span> panopticode ask why orders ListOrders store.go:49
+…
+1. **sure** `Page.SortBy` of `orders.Server.ListOrders` -> text of an SQL statement `store.go:49`
+   1. `server.go:138` orders.Server.ListOrders: call (*v1.ListOrdersRequest).GetPage
+   2. `server.go:144` orders.Server.ListOrders: call (*v1.Page).GetSortBy; call (*orders.Store).List
+   3. `store.go:48` orders.Store.List: joins texts
+   4. `store.go:49` orders.Store.List: ends in (*sql.DB).QueryContext
+…</code></pre>
+      </figure>
+      <p class="more">More questions: <code>ask starts</code> (where does data come in?), <code>ask from</code> (where does it go, through all services?), <code>ask path</code> (each step through all services), <code>ask borders</code>. See <a href="https://github.com/panoptiorg/panopticode/blob/main/docs/cli.md#ask">the command line</a>.</p>
+    </section>
+
+    <section class="step" id="diff" aria-labelledby="diff-h">
+      <p class="kicker">09 · diff</p>
+      <h2 class="h2" id="diff-h">See what a change does</h2>
+      <p class="lead"><code>diff</code> scans the code before and after a change and compares the data flows. In this change, a new log line writes the email of a customer, and another log line loses the pickup point.</p>
+      <figure class="fig term" aria-labelledby="diff-cap">
+<pre class="code code--wrap"><code><span class="muted">$</span> git apply change.patch
+<span class="muted">$</span> panopticode diff orders main
+…
+**New flows: 1. Gone: 1. Moved: 0. Other places for the same flow: 0 more, 0 fewer. Not changed: 18.**
+
+## New
+
+1. `CustomerEmail` of `orders.Server.CreateOrder` -> log line `server.go:85` (a step is on a changed line)
+   - path: `Server.CreateOrder` server.go:43 → `newOrder` order.go:36 → `Server.CreateOrder` server.go:54 → `Server.charge` server.go:85
+   - other services fill the field with request data: field `body` of `gateway.createOrder`
+…
+## Gone
+
+1. `Pickup.PointId` of `orders.Server.CreateOrder` -> log line `server.go:103` (a step is in a changed function)
+…</code></pre>
+        <figcaption class="cap" id="diff-cap">A reviewer sees the new flow, and that the field is filled by a client of <code>gateway</code>. <a href="https://github.com/panoptiorg/panopticode/blob/main/docs/changes.md">Check a merge request</a>.</figcaption>
+      </figure>
+    </section>
+
+    <header class="part" id="part3" aria-labelledby="part3-h">
+      <p class="kicker">Part 3 · before you use it</p>
+      <h2 class="h2" id="part3-h">What to expect.</h2>
+    </header>
+
+    <section class="step" id="limits" aria-labelledby="limits-h">
+      <p class="kicker">10 · limits</p>
+      <h2 class="h2" id="limits-h">What it does not do</h2>
+      <div class="box">
+        <span class="label">Know this first</span>
+        <ul class="box__list">
+          <li><b>No route is no proof.</b> A route that is missing can still exist. And a strong route says that the way is in the code, not that it is dangerous.</li>
+          <li><b>It joins services only at gRPC, HTTP, GraphQL and Kafka calls.</b> The code must show the address or the topic. Other queues, and data that waits in a database, are not joined.</li>
+          <li><b>The HTTP answer of a Go handler is not an end.</b> So <code>scan</code> does not find cross-site scripting or an open redirect in Go. In TypeScript it does.</li>
+          <li><b>Some calls are lost.</b> For example a write by reflection, or a service whose objects are made by a container for dependency injection.</li>
+          <li><b>Some routes are wrong.</b> All elements of a list are one place, and most conditions are not understood. Read some routes of your own service before a pipeline fails on them.</li>
+        </ul>
+        <a class="box__link" href="https://github.com/panoptiorg/panopticode/blob/main/docs/limitations.md#scan">→ docs/limitations.md, with an example of each</a>
+      </div>
+    </section>
+
+    <section class="step" id="install" aria-labelledby="install-h">
+      <p class="kicker">11 · install</p>
+      <h2 class="h2" id="install-h">Try it on your service</h2>
+      <p class="lead">For a Go service you need Go and two programs: <code>panopticode</code> and the Go frontend <code>pc-fe</code>. There are builds for Linux and macOS.</p>
+      <figure class="fig term" aria-label="Install and scan">
+<pre class="code"><code><span class="muted"># or x86_64-apple-darwin, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl</span>
+target=aarch64-apple-darwin
+base=https://github.com/panoptiorg/panopticode/releases/download/v1.0.0
+file=panopticode-1.0.0-$target.tar.gz
+curl -fLO $base/$file -O $base/$file.sha256
+shasum -a 256 -c $file.sha256
+tar -xzf $file          <span class="muted"># then put panopticode on your PATH</span>
+
+go install github.com/panoptiorg/panoptife-go/cmd/pc-fe@latest
+export PATH="$PATH:$(go env GOPATH)/bin"
+
+cd ~/src/orders         <span class="muted"># a Go service that builds</span>
+panopticode scan</code></pre>
+      </figure>
+      <p class="more">For TypeScript and JavaScript you need Node.js 22 or later and the frontend <code>pc-fe-ts</code> in place of Go and <code>pc-fe</code>: <a href="https://github.com/panoptiorg/panopticode#install">how to install it</a>.</p>
+
+      <nav class="docs" aria-label="Documentation">
+        <a class="card" href="https://github.com/panoptiorg/panopticode/blob/main/docs/how-it-works.md"><span class="label">docs</span><span class="card__title">How it works</span><span class="card__text">The analysis, and when to trust a route.</span></a>
+        <a class="card" href="https://github.com/panoptiorg/panopticode/blob/main/docs/many-services.md"><span class="label">docs</span><span class="card__title">Many services</span><span class="card__text">Join them, and ask across them.</span></a>
+        <a class="card" href="https://github.com/panoptiorg/panopticode/blob/main/docs/rules.md"><span class="label">docs</span><span class="card__title">Rules</span><span class="card__text">Teach the scan your own libraries.</span></a>
+        <a class="card" href="https://github.com/panoptiorg/panopticode/blob/main/docs/cli.md"><span class="label">docs</span><span class="card__title">CLI</span><span class="card__text">Every command, option and exit code.</span></a>
+      </nav>
+    </section>
+  </div>
+</div>

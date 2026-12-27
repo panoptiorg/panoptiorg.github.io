@@ -1,5 +1,5 @@
-/* /panopticode: how it works. Loaded only there (styles: in its front matter), after site.css,
-   whose tokens it uses. A hero with the pipeline, the example route and its code, then a rail
+/* /panopticode: how it works, and /panopticode/go, which uses the same parts. Loaded only there
+   (styles: in their front matter), after site.css, whose tokens it uses. A hero with the pipeline, the example route and its code, then a rail
    beside eleven steps. Every figure is static; src/js/how.js only adds the code tabs, the rail
    and the contract check.
 
@@ -420,6 +420,11 @@ a.sn--snk[aria-current] {
   font-size: 12px;
   font-style: normal;
   color: var(--red);
+}
+
+/* a note on a line that the value does not pass */
+.ln em.muted {
+  color: var(--grey);
 }
 
 .ln--route,
@@ -1834,6 +1839,36 @@ a.sn--snk[aria-current] {
 .fo__me td:first-child {
   box-shadow: inset 2px 0 0 var(--red);
   padding-left: 12px;
+}
+
+/* a table of numbers: every column fits a phone */
+.fo--fit {
+  min-width: 0;
+}
+
+.fo--fit td:last-child {
+  text-align: left;
+}
+
+.fo--fit thead td {
+  border-top: 0;
+}
+
+@media (max-width: 560px) {
+  .fo--fit {
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .fo--fit th,
+  .fo--fit td {
+    padding-right: 5px;
+  }
+
+  .fo--fit thead th {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
 }
 
 .box__list {

@@ -1,7 +1,7 @@
 {%- comment -%}
-  06 load. The 7 contracts and "7 of 70 rules" are from the taint run on the example's three
-  repositories (catalog-fit: 14 sources, 46 sinks, 6 sanitizers and 4 error wrappers in
-  catalog.example.toml match 7 between them; none of its 22 propagators match). The two rules are
+  06 load. The 7 contracts are the gRPC methods and GraphQL fields of `panopticode graph-dump` on the
+  example's three repositories. In the taint run 8 of the 88 rules of catalog.example.toml match a call
+  (the line catalog-fit). The two rules are
   catalog.example.toml's, verbatim but for their notes.
 {%- endcomment -%}
 <section class="step" id="load" aria-labelledby="load-h">
@@ -14,10 +14,10 @@
       <div class="jn__prog">
         <div class="jn__repos">
           <p class="jn__repo"><b>webapp</b><span><span class="fe-dot fe-dot--ts" aria-hidden="true"></span>9 functions</span></p>
-          <p class="jn__repo"><b>federation</b><span><span class="fe-dot fe-dot--go" aria-hidden="true"></span>24 functions</span></p>
+          <p class="jn__repo"><b>federation</b><span><span class="fe-dot fe-dot--go" aria-hidden="true"></span>26 functions</span></p>
           <p class="jn__repo"><b>backend</b><span><span class="fe-dot fe-dot--go" aria-hidden="true"></span>23 functions</span></p>
         </div>
-        <p class="jn__sum">one program: 56 functions, and 7 contracts not yet connected</p>
+        <p class="jn__sum">one program: 58 functions, and 7 contracts not yet connected</p>
         <ul class="jn__k" aria-label="Contracts">
           <li>◆ graphql:Query.searchByToken</li>
           <li>◆ graphql:Account.details</li>

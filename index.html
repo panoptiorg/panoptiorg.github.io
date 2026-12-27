@@ -1,5 +1,5 @@
 ---
-description: Scanners stop at the repository boundary. Untrusted data doesn't. panopticode analyses all your repositories as one program and reports each taint flow with its full route.
+description: Scanners stop at the repository boundary. Untrusted data doesn't. panopticode follows it across functions, repositories and services, and reports each flow with its full route.
 scripts:
   - /assets/js/mark.js
   - /assets/js/flow.js
@@ -75,12 +75,14 @@ scripts:
     <div class="solution__text">
       <p class="kicker">Solution</p>
       <h2 class="h2" id="solution">Analyse all the repositories as one program.</h2>
-      <p class="lead">A frontend reads each repository and writes its code graph (CGF). The engine loads any number of them, matches every gRPC and GraphQL client call to its handler in the other repository by contract name, and runs taint analysis across the joined program. A network call becomes an ordinary function call.</p>
-      <p class="lead"><b>The engine is language-agnostic.</b> It never reads source code, only CGF. Each language is a frontend: Go and TypeScript/Svelte today. Every new frontend adds a language, and the engine doesn't change.</p>
-      <a class="btn btn--primary" href="{{ '/panopticode/' | relative_url }}">&gt; panopticode deep dive</a>
+      <p class="lead">A frontend reads each repository and writes its code graph (CGF). The engine loads any number of them, matches the network calls it knows to their handlers in the other repositories, and runs taint analysis across the joined program: gRPC, GraphQL, HTTP routes and Kafka topics. A network call becomes an ordinary function call.</p>
+      <p class="lead">There are two analyses. Start with <b><code>scan</code></b>. It reads Go, TypeScript and JavaScript, with Svelte and JSX. It is the more exact one: it knows fields, objects, the order of the steps, and checks. It joins services at gRPC, HTTP, GraphQL and Kafka calls.</p>
+      <p class="lead"><b><code>taint</code></b>, in the picture, is the first analysis. It stays for users of version 0.5.0, and for React or Svelte pages and Go services in one picture. It reads CGF and a catalog of your own.</p>
+      <a class="btn btn--primary" href="{{ '/panopticode/go/' | relative_url }}">&gt; scan your services</a>
+      <a class="btn btn--line" href="{{ '/panopticode/' | relative_url }}">how taint works →</a>
     </div>
 
-    <div class="pipe" role="img" aria-label="Pipeline: three repositories, read by the Go and TypeScript frontends, written as CGF, joined by the engine into findings">
+    <div class="pipe" role="img" aria-label="Pipeline of taint: three repositories, read by the Go and TypeScript frontends, written as CGF, joined by the engine into findings">
       <span class="label">Repositories</span>
       <div class="pipe__row">
         <div class="pipe__box"><b>webapp</b><span class="muted">Svelte, TypeScript</span></div>
@@ -101,7 +103,7 @@ scripts:
         <div class="pipe__box pipe__box--cgf">cgf/backend</div>
       </div>
       <div class="pipe__arrows pipe__arrows--one pipe__arrows--green">{% include arrow.svg %}</div>
-      <div class="pipe__engine"><b>panopticode engine</b><span class="muted">language-agnostic · joins contracts · taint</span></div>
+      <div class="pipe__engine"><b>panopticode engine</b><span class="muted">taint · joins the repositories</span></div>
       <div class="pipe__arrows pipe__arrows--one pipe__arrows--red">{% include arrow.svg %}</div>
       <div class="pipe__out">findings, each with its route across repositories</div>
     </div>
@@ -113,19 +115,30 @@ scripts:
     <header class="section__head">
       <p class="kicker">One repository? No microservices?</p>
       <h2 class="h2" id="single">Yes, it works there too.</h2>
-      <p class="lead">Cross-repository flows are what panopticode adds. Everything under them is ordinary taint analysis, and it runs on a single repository the same way.</p>
+      <p class="lead">Flows across repositories are what panopticode adds. Both analyses also run on a single repository, and a single repository is the simplest case.</p>
     </header>
+    {%- comment -%} real output on examples/shop/orders and examples/notes of the engine repository, each scanned alone; … is a cut {%- endcomment %}
     <div class="duo">
       <div class="box">
-        <span class="label">One repository · yes</span>
-        <span class="box__text">Extract one repository and run the engine on that one CGF directory. You get every flow from a source to a sink inside it, with the same routes and the same catalog.</span>
-        <pre class="box__code">pc-fe build . --out cgf/app
-panopticode taint --catalog catalog.example.toml \
-    --cgf cgf/app &gt; chains.json</pre>
+        <span class="label">A Go service · scan</span>
+        <span class="box__text">One command, no configuration. The rules for the standard library and popular open-source libraries are built in.</span>
+        <pre class="box__code">$ panopticode scan .
+…
+gRPC orders.Server.ListOrders  (server.go:128)
+  <span class="taint">sql    store.go:49  &lt;- Page.SortBy</span>
+  log    server.go:136  &lt;- Status  [checked]
+…</pre>
+        <span class="box__text">A field of a request goes into the text of an SQL statement. <a href="{{ '/panopticode/go/' | relative_url }}">Read how the scan works</a>.</span>
       </div>
       <div class="box">
-        <span class="label">A monolith · yes</span>
-        <span class="box__text">A single Go module or SvelteKit app is the simplest case: no contracts to join, just the call graph and the value flow inside it. In the example app, the <code>xss</code> and <code>open_redirect</code> findings never leave the web app.</span>
+        <span class="label">A TypeScript server · scan</span>
+        <span class="box__text">The same command. Install the packages of the project first, because the scan needs their types.</span>
+        <pre class="box__code">$ panopticode scan
+…
+HTTP handler notes.ts:NotesController.list of GET /notes  (src/notes.ts:8)
+  <span class="taint">sql    src/store.ts:7  &lt;- query.sort</span>
+…</pre>
+        <span class="box__text">The query parameter <code>sort</code> goes into the text of an SQL statement. <a href="{{ '/panopticode/go/' | relative_url }}#typescript">See the code</a>.</span>
       </div>
     </div>
   </div>
